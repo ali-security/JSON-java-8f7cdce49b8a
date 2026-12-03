@@ -38,6 +38,37 @@ import org.json.*;
 public class Util {
 
     /**
+     * Runs the given body on a dedicated thread with a large (8 MB) stack and
+     * returns whatever it threw. Tests that must recurse as deep as the default
+     * maximum nesting depth of the XML and JSONML parsers use this, because the
+     * surefire JVM may be run with a small stack (for example -Xss512k), where
+     * the calling thread could overflow before the nesting depth guard is reached.
+     * @param body the code under test
+     * @return the Throwable thrown by the body, or null if it completed normally
+     */
+    public static Throwable throwableFromLargeStack(final Runnable body) {
+        final Throwable[] thrown = new Throwable[1];
+        Thread worker = new Thread(null, new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    body.run();
+                } catch (Throwable t) {
+                    thrown[0] = t;
+                }
+            }
+        }, "large-stack-test", 8L * 1024L * 1024L);
+        worker.start();
+        try {
+            worker.join();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new AssertionError("Interrupted while waiting for " + worker.getName());
+        }
+        return thrown[0];
+    }
+
+    /**
      * Compares two JSONArrays for equality.
      * The arrays need not be in the same order.
      * @param jsonArray created by the code to be tested
